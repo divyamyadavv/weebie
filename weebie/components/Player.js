@@ -10,10 +10,10 @@ import {AUTO_QUALITY,ORIGINAL_QUALITY,applyHlsQualityMode,capturePlaybackState,g
 
 export default function Player({source,url,onEvent,onError,onAutoplayBlocked,onBuffering,onPlaybackRateChange,onPlaybackApplied,playbackRate=1,apiRef,canControl=true,onToggleFullscreen,isFullscreen=false,isBuffering=false}){
  const host=useRef(),vid=useRef(),yt=useRef(),hls=useRef(),programmaticChange=useRef(false),programmaticChangeTimer=useRef(null),pauseReassert=useRef(null),pending=useRef(),remote=useRef(),ev=useRef(),lastHardCorrection=useRef(-10000),forceInitialSeek=useRef(true),lastProgressEmit=useRef(),pendingQualitySwitch=useRef(null),qualityPreferenceRef=useRef(AUTO_QUALITY),qualityController=useRef({cap:-1,lastChangeAt:0}),qualitySwitching=useRef(false);
- const playbackRateRef=useRef(playbackRate),bufferingRef=useRef(onBuffering);
- const [settingsOpen,setSettingsOpen]=useState(false),[audioTracks,setAudioTracks]=useState([]),[subtitleTracks,setSubtitleTracks]=useState([]),[activeAudio,setActiveAudio]=useState(-1),[activeSubtitle,setActiveSubtitle]=useState(-1),[availableRates,setAvailableRates]=useState(null),[videoDimensions,setVideoDimensions]=useState({width:0,height:0}),[audioTrackApiAvailable,setAudioTrackApiAvailable]=useState(false),[subtitleTrackApiAvailable,setSubtitleTrackApiAvailable]=useState(false),[mediaDecodeFailed,setMediaDecodeFailed]=useState(false),[externalSubtitle,setExternalSubtitle]=useState(null),[subtitleInputError,setSubtitleInputError]=useState(""),[qualityPreference,setQualityPreference]=useState(AUTO_QUALITY),[qualityPreferenceLoaded,setQualityPreferenceLoaded]=useState(false),[qualityViewerId,setQualityViewerId]=useState(""),[activeQuality,setActiveQuality]=useState("Original"),[hlsSupport,setHlsSupport]=useState({js:false,native:false}),[hlsError,setHlsError]=useState(false);
+ const playbackRateRef=useRef(playbackRate),bufferingRef=useRef(onBuffering),errorRef=useRef(onError);
+ const [settingsOpen,setSettingsOpen]=useState(false),[audioTracks,setAudioTracks]=useState([]),[subtitleTracks,setSubtitleTracks]=useState([]),[activeAudio,setActiveAudio]=useState(-1),[activeSubtitle,setActiveSubtitle]=useState(-1),[availableRates,setAvailableRates]=useState(null),[videoDimensions,setVideoDimensions]=useState({width:0,height:0}),[audioTrackApiAvailable,setAudioTrackApiAvailable]=useState(false),[subtitleTrackApiAvailable,setSubtitleTrackApiAvailable]=useState(false),[mediaDecodeFailed,setMediaDecodeFailed]=useState(false),[externalSubtitle,setExternalSubtitle]=useState(null),[subtitleInputError,setSubtitleInputError]=useState(""),[qualityPreference,setQualityPreference]=useState(AUTO_QUALITY),[qualityPreferenceLoaded,setQualityPreferenceLoaded]=useState(false),[qualityViewerId,setQualityViewerId]=useState(""),[activeQuality,setActiveQuality]=useState("Original"),[hlsSupport,setHlsSupport]=useState({js:false,native:false}),[hlsError,setHlsError]=useState(false),[embedStatus,setEmbedStatus]=useState("loading");
  ev.current=onEvent;
- playbackRateRef.current=playbackRate;bufferingRef.current=onBuffering;
+ playbackRateRef.current=playbackRate;bufferingRef.current=onBuffering;errorRef.current=onError;
  qualityPreferenceRef.current=qualityPreference;
  const markProgrammaticChange=()=>{programmaticChange.current=true;clearTimeout(programmaticChangeTimer.current);programmaticChangeTimer.current=setTimeout(()=>{programmaticChange.current=false;programmaticChangeTimer.current=null},1500)};
  const emit=e=>{
@@ -77,7 +77,9 @@ export default function Player({source,url,onEvent,onError,onAutoplayBlocked,onB
  const restore=s=>{if(!s)return false;remote.current=null;pending.current=null;forceInitialSeek.current=true;lastHardCorrection.current=-10000;return apply(s)};
  const getTime=()=>{const v=vid.current,p=yt.current;return v?v.currentTime:Number(p?.getCurrentTime?.())||0};
  apiRef.current={apply,enable,restore,getTime};
- const ytKey=source?.type==="yt"?source.id:null;
+ const youtubeSource=source?.type==="yt"||(source?.type==="website"&&source.adapter==="youtube"),websiteDirect=source?.type==="website"&&source.adapter==="direct",websiteEmbed=source?.type==="website"&&source.adapter==="embed";
+ const ytKey=youtubeSource?source.id:null;
+ const websiteMediaUrl=websiteDirect?source.url:"";
  const sourceWidth=Number(source?.sourceResolution?.width)||Number(source?.width)||videoDimensions.width,sourceHeight=Number(source?.sourceResolution?.height)||Number(source?.height)||videoDimensions.height;
  const originalPlayable=isOriginalPlayable(source,mime=>vid.current?.canPlayType(mime))&&!mediaDecodeFailed;
  const qualityOptions=source?.type==="drive"&&source.qualityStatus==="ready"?buildQualityOptions({...source,width:sourceWidth,height:sourceHeight}).filter(option=>option.id!==ORIGINAL_QUALITY||originalPlayable):[];
@@ -89,7 +91,7 @@ export default function Player({source,url,onEvent,onError,onAutoplayBlocked,onB
  const nativeHlsUrl=qualityPreference===AUTO_QUALITY?hlsUrl:qualityPreference===ORIGINAL_QUALITY?url:`${url}/hls/${qualityPreference}/index.m3u8`;
  useEffect(()=>{setAvailableRates(null)},[ytKey]);
  useEffect(()=>{try{setQualityViewerId(getViewerQualitySessionId(window.sessionStorage))}catch{setQualityViewerId("")}},[]);
- useEffect(()=>{setVideoDimensions({width:0,height:0});setAudioTrackApiAvailable(false);setSubtitleTrackApiAvailable(false);setMediaDecodeFailed(false);setExternalSubtitle(null);setSubtitleInputError("")},[source?.type,source?.fileId,source?.id]);
+ useEffect(()=>{setVideoDimensions({width:0,height:0});setAudioTrackApiAvailable(false);setSubtitleTrackApiAvailable(false);setMediaDecodeFailed(false);setExternalSubtitle(null);setSubtitleInputError("")},[source?.type,source?.fileId,source?.id,source?.url,source?.adapter]);
  useEffect(()=>{const video=vid.current;if(video)setHlsSupport({js:Hls.isSupported(),native:Boolean(video.canPlayType("application/vnd.apple.mpegurl"))})},[source?.type,url]);
  useEffect(()=>{
   if(source?.type!=="drive"){setQualityPreference(AUTO_QUALITY);setQualityPreferenceLoaded(true);return}
@@ -103,7 +105,7 @@ export default function Player({source,url,onEvent,onError,onAutoplayBlocked,onB
  useEffect(()=>{if(qualityPreference!==ORIGINAL_QUALITY||!hlsError)return;setHlsError(false)},[qualityPreference,hlsError]);
  useEffect(()=>()=>{if(externalSubtitle?.url)URL.revokeObjectURL(externalSubtitle.url)},[externalSubtitle]);
  useEffect(()=>{
-  if(source?.type==="yt")return;
+  if(ytKey)return;
   const interval=setInterval(()=>{
    if(canControl)return;
    const v=vid.current,s=remote.current;if(!v||!s)return;
@@ -116,7 +118,7 @@ export default function Player({source,url,onEvent,onError,onAutoplayBlocked,onB
    else if(v.playbackRate!==correction.playbackRate)v.playbackRate=correction.playbackRate;
   },1000);
   return()=>clearInterval(interval);
- },[source?.type,canControl]);
+ },[ytKey,canControl]);
  useEffect(()=>{if(!ytKey)return;let dead=false,iv,player,lastEmit=0;host.current.innerHTML="<div></div>";
     loadYT().then(YT=>{if(dead)return;player=new YT.Player(host.current.firstChild,{videoId:ytKey,width:"100%",height:"100%",playerVars:{rel:0,playsinline:1,controls:canControl?1:0,disablekb:canControl?0:1,fs:0},events:{
    onReady:()=>{const rates=player?.getAvailablePlaybackRates?.();setAvailableRates(Array.isArray(rates)?rates:null);player?.setPlaybackRate?.(Number(playbackRateRef.current)||1);if(pending.current)apply(pending.current)},
@@ -128,6 +130,12 @@ export default function Player({source,url,onEvent,onError,onAutoplayBlocked,onB
   if(canControl&&playing&&Date.now()-lastEmit>2000){lastEmit=Date.now();emit({source,playing,time:position,playbackRate:player.getPlaybackRate?.()||Number(playbackRateRef.current)||1,eventType:"progress"})}
    },1000)});
   return()=>{dead=true;clearInterval(iv);const current=player;if(yt.current===current)yt.current=null;if(current&&typeof current.destroy==="function")current.destroy();player=null}},[ytKey,canControl]);
+ useEffect(()=>{
+  if(!websiteEmbed)return;
+  setEmbedStatus("loading");
+  const timer=setTimeout(()=>setEmbedStatus(current=>current==="loading"?"unconfirmed":current),12000);
+  return()=>clearTimeout(timer);
+ },[websiteEmbed,source?.url]);
  const vev=event=>{if(pending.current){apply(pending.current);return}const v=vid.current;if(!v)return;const progress=event.type==="timeupdate";if(progress){const now=performance.now();if(!canControl||v.paused||(lastProgressEmit.current!=null&&now-lastProgressEmit.current<1000))return;lastProgressEmit.current=now}emit({source,playing:!v.paused,time:event?.currentTarget?.currentTime??v.currentTime,playbackRate:Number(v.playbackRate)||1,eventType:progress?"progress":event.type==="seeked"?"seeked":v.paused?"pause":"play"})};
  const readTracks=()=>{
   const media=vid.current;if(!media)return;
@@ -185,6 +193,20 @@ export default function Player({source,url,onEvent,onError,onAutoplayBlocked,onB
   instance.loadSource(hlsUrl);instance.attachMedia(video);
   return()=>{if(hls.current===instance)hls.current=null;instance.destroy();if(video.src!==url){video.src=url;video.load();const snapshot=pendingQualitySwitch.current;if(snapshot)completeQualitySwitch(video,snapshot)}};
  },[source?.type,source?.fileId,url,hlsUrl,canUseHls,hlsSupport.js,qualityPreference===ORIGINAL_QUALITY]);
+  useEffect(()=>{
+   const video=vid.current;
+   if(!websiteDirect||!source.hls||!websiteMediaUrl||!video)return;
+   if(video.canPlayType(source.mime)){
+    video.src=websiteMediaUrl;video.load();
+    return()=>{video.removeAttribute("src");video.load()};
+   }
+   if(!Hls.isSupported()){errorRef.current?.("This browser cannot play this HLS stream.");return}
+   const instance=new Hls();
+   hls.current=instance;
+   instance.on(Hls.Events.ERROR,(_event,data)=>{if(data.fatal)errorRef.current?.("The HLS stream could not be played. The source may be unavailable or may not permit browser playback.")});
+   instance.loadSource(websiteMediaUrl);instance.attachMedia(video);
+   return()=>{if(hls.current===instance)hls.current=null;instance.destroy()};
+  },[websiteDirect,source?.hls,source?.mime,websiteMediaUrl]);
  useEffect(()=>{
   const instance=hls.current;if(!instance||qualityPreference===ORIGINAL_QUALITY)return;
   if(qualityPreference===AUTO_QUALITY){qualityController.current={cap:-1,lastChangeAt:Date.now()};applyHlsQualityMode(instance,AUTO_QUALITY,"",sourceWidth,sourceHeight)}
@@ -242,18 +264,25 @@ export default function Player({source,url,onEvent,onError,onAutoplayBlocked,onB
   const now=performance.now(),wallClock=Date.now();remote.current={...(remote.current||{}),source,playing,time,playbackRate:rate,eventType:"speed",eventTimestamp:wallClock,serverTimestamp:wallClock,receivedAt:now,wallClockAtReceive:wallClock};lastHardCorrection.current=now;
   onPlaybackRateChange?.({source,playing,time,playbackRate:rate,eventType:"speed"});
  };
- const trackNotice=source?.type==="yt"?"Audio and subtitle tracks are not exposed by the current YouTube player API.":mediaDecodeFailed?"This browser could not decode this container, so its embedded tracks cannot be inspected or selected. A compatible remux or prepared HLS rendition is required.":"";
- const audioNotice=source?.type==="yt"?trackNotice:mediaDecodeFailed?trackNotice:!audioTrackApiAvailable?"This browser does not expose embedded audio tracks for this stream; a compatible remux or HLS audio rendition is required.":"No additional audio tracks were exposed by this video.";
- const subtitleNotice=source?.type==="yt"?trackNotice:mediaDecodeFailed?"This browser cannot decode this container, so embedded tracks cannot be inspected. A local WebVTT file can be attached when the video source is playable.":!subtitleTrackApiAvailable?"This browser does not expose embedded subtitle tracks for this stream.":"No selectable embedded subtitle tracks were exposed by this video.";
+ const trackNotice=youtubeSource?"Audio and subtitle tracks are not exposed by the current YouTube player API.":mediaDecodeFailed?"This browser could not decode this container, so its embedded tracks cannot be inspected or selected. A compatible remux or prepared HLS rendition is required.":"";
+ const audioNotice=youtubeSource?trackNotice:mediaDecodeFailed?trackNotice:!audioTrackApiAvailable?"This browser does not expose embedded audio tracks for this stream; a compatible remux or HLS audio rendition is required.":"No additional audio tracks were exposed by this video.";
+ const subtitleNotice=youtubeSource?trackNotice:mediaDecodeFailed?"This browser cannot decode this container, so embedded tracks cannot be inspected. A local WebVTT file can be attached when the video source is playable.":!subtitleTrackApiAvailable?"This browser does not expose embedded subtitle tracks for this stream.":"No selectable embedded subtitle tracks were exposed by this video.";
  const qualityLabel=sourceWidth&&sourceHeight?`Original · ${sourceHeight}p (${sourceWidth}x${sourceHeight})`:"Original source · resolution unavailable";
  const selectedQuality=qualityPreference,autoAvailable=hasGeneratedQualities&&(hlsSupport.js||hlsSupport.native)&&!hlsError;
  const activeQualityLabel=qualityPreference===ORIGINAL_QUALITY?qualityLabel:activeQuality;
- const settingsPanel=<PlayerSettings open={settingsOpen} onToggle={()=>setSettingsOpen(open=>!open)} onClose={()=>setSettingsOpen(false)} rates={PLAYBACK_RATES} playbackRate={playbackRate} availableRates={availableRates} canControl={canControl} onSpeed={selectSpeed} audioTracks={audioTracks} subtitleTracks={subtitleTracks} activeAudio={activeAudio} activeSubtitle={activeSubtitle} onAudio={selectAudio} onSubtitle={selectSubtitle} onExternalSubtitleFile={source?.type==="drive"?addExternalSubtitle:undefined} audioNotice={audioNotice} subtitleNotice={subtitleNotice} subtitleInputError={subtitleInputError} qualityLabel={qualityLabel} activeQuality={activeQualityLabel} qualityOptions={qualityOptions} selectedQuality={selectedQuality} onQualityChange={selectQuality} autoAvailable={autoAvailable} qualityStatus={source?.type==="yt"?"youtube":source?.qualityStatus||"not-prepared"} hlsError={hlsError} qualitySupported={source?.type==="drive"}/>;
- if(source?.type==="yt")return <div className="relative h-full w-full"><div ref={host} className="h-full w-full"/>{settingsPanel}</div>;
- if(source?.type==="drive"&&url)return <div className="relative h-full w-full">
-   <video ref={vid} src={url} controls={false} playsInline className="h-full w-full" onPlay={vev} onPause={vev} onSeeked={vev} onTimeUpdate={vev} onWaiting={()=>onBuffering?.(true)} onStalled={()=>onBuffering?.(true)} onPlaying={()=>onBuffering?.(false)} onCanPlay={()=>onBuffering?.(false)} onLoadedMetadata={()=>{readTracks();if(vid.current)vid.current.playbackRate=Number(playbackRate)||1;if(pending.current)apply(pending.current)}} onLoadedData={()=>{onBuffering?.(false);readTracks();if(pending.current)apply(pending.current)}} onError={()=>{setMediaDecodeFailed(true);onBuffering?.(false);onError("This Drive video could not be played in the browser.")}}>{externalSubtitle&&<track key={externalSubtitle.url} kind="subtitles" label={externalSubtitle.label} srcLang="und" src={externalSubtitle.url} onLoad={readTracks} onError={()=>setSubtitleInputError("The browser could not load this WebVTT track.")}/>}</video>
+ const settingsPanel=<PlayerSettings open={settingsOpen} onToggle={()=>setSettingsOpen(open=>!open)} onClose={()=>setSettingsOpen(false)} rates={PLAYBACK_RATES} playbackRate={playbackRate} availableRates={availableRates} canControl={canControl} onSpeed={selectSpeed} audioTracks={audioTracks} subtitleTracks={subtitleTracks} activeAudio={activeAudio} activeSubtitle={activeSubtitle} onAudio={selectAudio} onSubtitle={selectSubtitle} onExternalSubtitleFile={source?.type==="drive"?addExternalSubtitle:undefined} audioNotice={audioNotice} subtitleNotice={subtitleNotice} subtitleInputError={subtitleInputError} qualityLabel={qualityLabel} activeQuality={activeQualityLabel} qualityOptions={qualityOptions} selectedQuality={selectedQuality} onQualityChange={selectQuality} autoAvailable={autoAvailable} qualityStatus={youtubeSource?"youtube":source?.qualityStatus||"not-prepared"} hlsError={hlsError} qualitySupported={source?.type==="drive"}/>;
+ if(youtubeSource)return <div className="relative h-full w-full"><div ref={host} className="h-full w-full"/>{settingsPanel}</div>;
+ if((source?.type==="drive"&&url)||websiteDirect)return <div className="relative h-full w-full">
+   <video ref={vid} src={websiteDirect?(source.hls?undefined:websiteMediaUrl):url} controls={false} playsInline className="h-full w-full" onPlay={vev} onPause={vev} onSeeked={vev} onTimeUpdate={vev} onWaiting={()=>onBuffering?.(true)} onStalled={()=>onBuffering?.(true)} onPlaying={()=>onBuffering?.(false)} onCanPlay={()=>onBuffering?.(false)} onLoadedMetadata={()=>{readTracks();if(vid.current)vid.current.playbackRate=Number(playbackRate)||1;if(pending.current)apply(pending.current)}} onLoadedData={()=>{onBuffering?.(false);readTracks();if(pending.current)apply(pending.current)}} onError={()=>{setMediaDecodeFailed(true);onBuffering?.(false);onError(websiteDirect?"This direct video URL could not be played. It may be unsupported, unavailable, or blocked by the source host.":"This Drive video could not be played in the browser.")}}>{externalSubtitle&&<track key={externalSubtitle.url} kind="subtitles" label={externalSubtitle.label} srcLang="und" src={externalSubtitle.url} onLoad={readTracks} onError={()=>setSubtitleInputError("The browser could not load this WebVTT track.")}/>}</video>
    <PlayerControls videoRef={vid} canControl={canControl} isBuffering={isBuffering} isFullscreen={isFullscreen} onToggleFullscreen={onToggleFullscreen} onAutoplayBlocked={onAutoplayBlocked}/>
   {settingsPanel}
+ </div>;
+ if(websiteEmbed)return <div className="relative h-full w-full bg-black">
+  <iframe key={source.url} title="External Website Video" src={source.url} className="h-full w-full border-0" referrerPolicy="strict-origin-when-cross-origin" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowFullScreen sandbox="allow-scripts allow-forms allow-presentation" onLoad={()=>setEmbedStatus("loaded")} onError={()=>setEmbedStatus("blocked")}/>
+  <div role="status" className="absolute inset-x-0 bottom-0 flex flex-wrap items-center justify-center gap-2 bg-black/80 px-3 py-2 text-center text-xs text-white">
+   <span>{embedStatus==="loading"?"Loading external page…":embedStatus==="loaded"?"The browser completed an embed navigation; the site may still block playback, which Weebie cannot verify or synchronize.":embedStatus==="blocked"?"The source website blocked or failed to load in the player.":"Could not confirm that this site allows embedding; it may block playback."}</span>
+   <a className="underline" href={source.url} target="_blank" rel="noopener noreferrer">Open website in a new tab</a>
+  </div>
  </div>;
  return <div className="grid h-full place-items-center p-6 text-center text-sm text-slate-400">{source?.type==="drive"?"The shared Drive video is loading.":"No video selected yet."}</div>;
 }

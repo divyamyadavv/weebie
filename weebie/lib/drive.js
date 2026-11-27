@@ -19,9 +19,19 @@ export function connectDrive(returnTo){
  return api("/api/drive/oauth/start",{method:"POST",body:JSON.stringify({returnTo})});
 }
 
-export function listDriveVideos(pageToken){
- const query=pageToken?`?pageToken=${encodeURIComponent(pageToken)}`:"";
- return api(`/api/drive/files${query}`);
+function driveFileListUrl(type,parentId,pageToken,searchTerm){
+ const params=new URLSearchParams({type,parentId});
+ if(pageToken)params.set("pageToken",pageToken);
+ if(searchTerm)params.set("search",searchTerm);
+ return `/api/drive/files?${params.toString()}`;
+}
+
+export function listDriveFolders(parentId,pageToken){
+ return api(driveFileListUrl("folders",parentId,pageToken));
+}
+
+export function listDriveVideos(parentId,pageToken,searchTerm){
+ return api(driveFileListUrl("videos",parentId,pageToken,searchTerm));
 }
 
 export function selectDriveVideo(fileId,roomCode){

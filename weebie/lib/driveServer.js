@@ -3,6 +3,7 @@ import {createCipheriv,createDecipheriv,randomBytes,timingSafeEqual} from "node:
 import {getAdminServices,HttpError} from "./serverFirebase";
 import {isDriveVideoMime,normalizeDriveVideoMime} from "./driveVideoMime.cjs";
 import {normalizeGoogleOAuthError,normalizeDriveRefreshError,driveOAuthErrorMessage} from "./driveOAuthErrors.cjs";
+import {buildDriveFolderQuery} from "./driveFolderQuery.cjs";
 
 export const DRIVE_SCOPE="https://www.googleapis.com/auth/drive.readonly";
 const AUTH_COLLECTION="driveAuthorizations";
@@ -158,23 +159,46 @@ function cacheStreamMetadata(uid,fileId,metadata){
  streamMetadataCache.set(key,{metadata,expiresAt:Date.now()+STREAM_METADATA_TTL});
 }
 
-export async function listDriveVideos(uid,pageToken){
+function validateDriveFolderId(parentId){
+ if(typeof parentId!=="string"||(parentId!=="root"&&!/^[-_a-zA-Z0-9]{10,200}$/.test(parentId))){
+  throw new HttpError(400,"Select a valid Google Drive folder.");
+ }
+ return parentId;
+}
+
+function validateDriveSearch(searchTerm){
+ if(typeof searchTerm!=="string"||searchTerm.length>100)throw new HttpError(400,"Drive search must be 100 characters or fewer.");
+ return searchTerm;
+}
+
+async function listDriveFiles(uid,query,pageToken,fields){
  let token=await getDriveAccessToken(uid);
  const url=new URL("https://www.googleapis.com/drive/v3/files");
- url.searchParams.set("q","trashed = false and mimeType contains 'video/'");
+ url.searchParams.set("q",query);
  url.searchParams.set("pageSize","100");
  url.searchParams.set("orderBy","name");
  url.searchParams.set("supportsAllDrives","true");
  url.searchParams.set("includeItemsFromAllDrives","true");
- url.searchParams.set("fields","nextPageToken,files(id,name,mimeType,size,videoMediaMetadata(width,height,durationMillis),capabilities(canDownload))");
+ url.searchParams.set("fields",fields);
  if(pageToken)url.searchParams.set("pageToken",pageToken);
  const send=()=>fetch(url,{headers:{Authorization:`Bearer ${token}`},cache:"no-store"});
  let response=await send();
  if(response.status===401){accessTokens.delete(uid);token=await getDriveAccessToken(uid);response=await send()}
  if(response.status===401)throw new HttpError(401,"Google Drive's short-lived access token expired.");
- if(response.status===403)throw new HttpError(403,"Google Drive denied access to the host's video list.");
- if(!response.ok)throw new HttpError(502,"Google Drive could not list videos.");
- const data=await response.json();
+ if(response.status===403)throw new HttpError(403,"Google Drive denied access to the host's Drive contents.");
+ if(!response.ok)throw new HttpError(502,"Google Drive could not list the requested contents.");
+ return response.json();
+}
+
+export async function listDriveFolders(uid,parentId="root",pageToken){
+ const validParentId=validateDriveFolderId(parentId);
+ const data=await listDriveFiles(uid,buildDriveFolderQuery(validParentId,"folders"),pageToken,"nextPageToken,files(id,name,mimeType)");
+ return {folders:(data.files||[]).filter(file=>file.mimeType==="application/vnd.google-apps.folder").map(file=>({id:file.id,name:String(file.name||"Untitled folder").slice(0,200)})),nextPageToken:data.nextPageToken||null};
+}
+
+export async function listDriveVideos(uid,parentId="root",pageToken,searchTerm=""){
+ const validParentId=validateDriveFolderId(parentId),validSearch=validateDriveSearch(searchTerm);
+ const data=await listDriveFiles(uid,buildDriveFolderQuery(validParentId,"videos",validSearch),pageToken,"nextPageToken,files(id,name,mimeType,size,videoMediaMetadata(width,height,durationMillis),capabilities(canDownload))");
  return {files:(data.files||[]).filter(file=>file.capabilities?.canDownload!==false&&isDriveVideoMime(file.mimeType)).map(file=>({id:file.id,name:String(file.name||"Drive video").slice(0,200),mime:normalizeDriveVideoMime(file.mimeType),size:Number(file.size)||0,width:Number(file.videoMediaMetadata?.width)||0,height:Number(file.videoMediaMetadata?.height)||0,durationMillis:Number(file.videoMediaMetadata?.durationMillis)||0})),nextPageToken:data.nextPageToken||null};
 }
 
